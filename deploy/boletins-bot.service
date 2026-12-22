@@ -1,0 +1,22 @@
+[Unit]
+Description=Bot do Telegram dos boletins
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=boletins
+WorkingDirectory=/opt/boletins
+EnvironmentFile=/etc/boletins.env
+Environment=BOLETINS_DB=/var/lib/boletins/boletins.db
+ExecStart=/opt/boletins/.venv/bin/python -m boletins.bot
+Restart=always
+RestartSec=15
+StateDirectory=boletins
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

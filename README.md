@@ -32,7 +32,7 @@ streamlit run app.py          # dash, em http://localhost:8501
 python -m boletins.bot        # bot, em outro terminal com o mesmo .env carregado
 ```
 
-No domínio da empresa, publique o dash sempre com HTTPS e faça backup da pasta `dados/`.
+Para instalar no servidor da empresa, siga [deploy/README.md](deploy/README.md).
 
 ### Bot
 
