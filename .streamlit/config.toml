@@ -1,0 +1,32 @@
+# Cores do sistema Aderência DPL.
+[server]
+enableStaticServing = true
+
+[theme]
+base = "light"
+primaryColor = "#174ac3"
+backgroundColor = "#f4f6f8"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#14212b"
+borderColor = "#dce2e7"
+showWidgetBorder = true
+baseRadius = "8px"
+baseFontSize = 14
+font = "Reddit Sans, sans-serif"
+
+[[theme.fontFaces]]
+family = "Reddit Sans"
+url = "app/static/RedditSans.woff2"
+weight = "200 900"
+
+[theme.sidebar]
+backgroundColor = "#174ac3"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#ffffff"
+borderColor = "#3e66cf"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
