@@ -24,4 +24,4 @@ def test_formata_em_reais():
     assert brl(1234567.891) == "R$ 1.234.568"
     assert brl(1234.5, centavos=True) == "R$ 1.234,50"
     assert brl_curto(1260000) == "R$ 1,3M"
-    assert brl_curto(4500) == "R$ 4,5k"
+    assert brl_curto(4400) == "R$ 4k"

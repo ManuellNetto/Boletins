@@ -40,7 +40,7 @@ def brl_curto(v):
     if abs(v) >= 1_000_000:
         return "R$ " + _trocar_separadores(f"{v / 1_000_000:.1f}") + "M"
     if abs(v) >= 1_000:
-        return "R$ " + _trocar_separadores(f"{v / 1_000:.1f}") + "k"
+        return "R$ " + _trocar_separadores(f"{v / 1_000:.0f}") + "k"
     return f"R$ {v:.0f}"
 
 
