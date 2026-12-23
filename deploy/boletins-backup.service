@@ -1,0 +1,14 @@
+[Unit]
+Description=Backup do banco de boletins
+
+[Service]
+Type=oneshot
+User=boletins
+WorkingDirectory=/opt/boletins
+Environment=BOLETINS_DB=/var/lib/boletins/boletins.db
+ExecStart=/opt/boletins/.venv/bin/python -m boletins.backup /var/lib/boletins/backup
+StateDirectory=boletins
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true

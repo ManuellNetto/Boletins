@@ -164,8 +164,6 @@ class Lancamento:
 
 
 def criar_aplicacao(token, con, autorizados, request=None):
-    if not autorizados:
-        raise ValueError("Defina TELEGRAM_AUTORIZADOS com o ID de quem pode lançar.")
     l = Lancamento(con, autorizados)
     privado = filters.ChatType.PRIVATE
     comecar = CommandHandler("lancar", l.iniciar, privado)
@@ -200,10 +198,10 @@ def main():
     token = os.environ.get("TELEGRAM_TOKEN")
     if not token:
         sys.exit("Defina TELEGRAM_TOKEN com o token criado no @BotFather.")
-    try:
-        app = criar_aplicacao(token, banco.conectar(caminho_banco()), ids_autorizados())
-    except ValueError as erro:
-        sys.exit(str(erro))
+    autorizados = ids_autorizados()
+    if not autorizados:
+        logging.warning("TELEGRAM_AUTORIZADOS está vazio: ninguém consegue lançar, o bot só informa o ID.")
+    app = criar_aplicacao(token, banco.conectar(caminho_banco()), autorizados)
     app.run_polling(allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY])
 
 

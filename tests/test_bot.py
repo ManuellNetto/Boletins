@@ -3,7 +3,6 @@ import asyncio
 import json
 from datetime import datetime
 
-import pytest
 from telegram import Update
 from telegram.request import BaseRequest
 
@@ -42,9 +41,9 @@ class TelegramSimulado(BaseRequest):
 
 
 class Conversa:
-    def __init__(self, con, usuario=ANA, chat="private"):
+    def __init__(self, con, usuario=ANA, chat="private", autorizados=frozenset({ANA})):
         self.rede = TelegramSimulado()
-        self.app = criar_aplicacao("1:teste", con, {ANA}, request=self.rede)
+        self.app = criar_aplicacao("1:teste", con, autorizados, request=self.rede)
         self.usuario = {"id": usuario, "is_bot": False, "first_name": "Ana"}
         self.chat = {"id": usuario if chat == "private" else -5, "type": chat, "title": "g"}
         self.n = 0
@@ -152,9 +151,10 @@ def test_botao_de_conversa_antiga_avisa_para_recomecar(con):
     assert banco.anos(con) == []
 
 
-def test_sem_lista_de_autorizados_o_bot_nao_sobe(con):
-    with pytest.raises(ValueError):
-        criar_aplicacao("1:teste", con, set())
+def test_sem_lista_de_autorizados_ninguem_lanca_mas_descobre_o_id(con):
+    c = Conversa(con, autorizados=set())
+    c.rodar(("texto", "/lancar"))
+    assert str(ANA) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
 
 
 def test_confirmar_de_um_resumo_antigo_nao_grava_o_novo(con):
