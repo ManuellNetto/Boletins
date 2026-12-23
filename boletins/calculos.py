@@ -45,28 +45,27 @@ def resumo_boletim(linhas):
         [necessario if gap and m > (ultimo or 0) else None for m in range(1, 13)])
 
 
-class ResumoCusteio(NamedTuple):
+class ResumoEquipes(NamedTuple):
     validado: float
     pago: float
     nao_pago: float
     extra: float
     pct_pago: float
     por_mes: list
-    por_segmento: dict
+    por_equipe: dict
 
 
-def resumo_custeio(linhas):
+def resumo_equipes(linhas):
     meses = defaultdict(lambda: [0, 0])
-    segmentos = {c: defaultdict(float) for c in ("pago", "nao_pago", "pago_a_mais")}
+    por_equipe = {c: defaultdict(float) for c in ("validado", "pago", "nao_pago", "pago_a_mais")}
     for l in linhas:
-        meses[l["mes"]][0] += l["pago"] + l["nao_pago"]
+        meses[l["mes"]][0] += l["validado"]
         meses[l["mes"]][1] += l["pago"]
-        for campo, soma in segmentos.items():
-            soma[l["segmento"]] += l[campo]
+        for campo, soma in por_equipe.items():
+            soma[l["equipe"]] += l[campo]
 
-    pago, nao_pago, extra = (sum(s.values()) for s in segmentos.values())
-    validado = pago + nao_pago
-    return ResumoCusteio(
+    validado, pago, nao_pago, extra = (sum(s.values()) for s in por_equipe.values())
+    return ResumoEquipes(
         validado, pago, nao_pago, extra, pago / validado * 100 if validado else 0,
         [(m, *meses[m]) for m in sorted(meses)],
-        {c: sorted(s.items(), key=lambda x: -x[1]) for c, s in segmentos.items()})
+        {c: sorted(s.items(), key=lambda x: -x[1]) for c, s in por_equipe.items()})

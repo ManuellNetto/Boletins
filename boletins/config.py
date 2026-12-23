@@ -1,6 +1,9 @@
 """Configuração por variáveis de ambiente (veja .env.example)."""
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+FUSO = ZoneInfo("America/Sao_Paulo")
 
 
 def caminho_banco():

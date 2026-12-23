@@ -71,6 +71,12 @@ id boletins >/dev/null 2>&1 || useradd --system --home-dir "$DADOS" --shell /usr
 install -d -o boletins -g boletins -m 700 "$DADOS"
 install -d "$APP"
 
+if [ -f "$DADOS/boletins.db" ] && [ -f "$APP/boletins/backup.py" ]; then
+    echo "Guardando uma cópia do banco antes de atualizar"
+    copia="$DADOS/antes-de-atualizar/$(date +%Y-%m-%d-%H%M%S)"
+    (cd "$APP" && runuser -u boletins -- env BOLETINS_DB="$DADOS/boletins.db" .venv/bin/python -m boletins.backup "$copia")
+fi
+
 echo "Copiando o programa para $APP"
 for item in app.py boletins .streamlit static Logo_Branco.png requirements.txt; do
     rm -rf "${APP:?}/$item"

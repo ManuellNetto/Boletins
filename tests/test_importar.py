@@ -23,13 +23,14 @@ def planilhas(tmp_path):
 def test_importa_as_duas_planilhas_e_ignora_o_total(con, planilhas):
     importar(con, *planilhas, 2026)
     assert banco.ler_boletim(con, 2026) == [
-        {"mes": 1, "valor": 10.5, "meta": 20.0}, {"mes": 3, "valor": None, "meta": 30.0}]
-    assert banco.ler_custeio(con, 2026) == [
-        {"mes": 4, "segmento": "PODA", "pago": 7.0, "nao_pago": 3.0, "pago_a_mais": 0.0}]
+        {"mes": 1, "valor": 10.5, "meta": 20.0}, {"mes": 3, "valor": None, "meta": 30.0},
+        {"mes": 4, "valor": 7.0, "meta": None}]
+    assert banco.ler_equipes(con, 2026) == [
+        {"mes": 4, "equipe": "PODA", "tipo": "Custeio", "validado": 10.0, "pago": 7.0, "nao_pago": 3.0, "pago_a_mais": 0.0}]
 
 
 def test_nao_importa_por_cima_do_que_o_bot_ja_gravou(con, planilhas):
-    banco.gravar_valor(con, 2026, 1, 99.0, banco.Autor(1, "Ana"))
+    banco.gravar_total(con, 2026, 1, 99.0, banco.Autor(1, "Ana"))
     with pytest.raises(ValueError):
         importar(con, *planilhas, 2026)
     assert banco.ler_boletim(con, 2026)[0]["valor"] == 99.0

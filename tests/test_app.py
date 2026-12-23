@@ -31,9 +31,9 @@ def html(at):
 def popular(con):
     for mes in range(1, 13):
         banco.gravar_meta(con, 2026, mes, 100_000.0, AUTOR)
-    banco.gravar_valor(con, 2026, 1, 60_000.0, AUTOR)
-    banco.gravar_custeio(con, 2026, 1, "PODA", 80_000.0, 20_000.0, 5_000.0, AUTOR)
-    banco.gravar_custeio(con, 2026, 1, "TAT", 40_000.0, 0.0, 0.0, AUTOR)
+    banco.gravar_total(con, 2026, 1, 60_000.0, AUTOR)
+    banco.gravar_equipe(con, 2026, 1, "PODA", "Custeio", 100_000.0, 80_000.0, 20_000.0, 5_000.0, AUTOR)
+    banco.gravar_equipe(con, 2026, 1, "TAT", "Custeio", 40_000.0, 40_000.0, 0.0, 0.0, AUTOR)
 
 
 def test_sem_senha_configurada_nao_mostra_nada(abrir, monkeypatch):
@@ -59,11 +59,11 @@ def test_mostra_os_totais_do_ano(abrir):
         assert trecho in pagina, trecho
 
 
-def test_filtro_de_setor_recalcula_o_custeio(abrir):
+def test_filtro_de_equipe_recalcula_o_custeio(abrir):
     con, _abrir = abrir
     popular(con)
     at = _abrir()
-    at.selectbox(key="setor").select("PODA").run()
+    at.selectbox(key="equipe_Custeio").select("PODA").run()
     assert "80,0%" in html(at)
 
 
@@ -71,9 +71,19 @@ def test_lancamento_novo_aparece_ao_atualizar(abrir):
     con, _abrir = abrir
     popular(con)
     at = _abrir()
-    banco.gravar_valor(con, 2026, 2, 40_000.0, AUTOR)
+    banco.gravar_equipe(con, 2026, 2, "TAT", "Investimento", 40_000.0, 30_000.0, 10_000.0, 10_000.0, AUTOR)
     at.run()
     assert "R$ 100.000" in html(at) and "Faltam 10 meses" in html(at)
+
+
+def test_investimento_tem_secao_propria_sem_misturar_com_custeio(abrir):
+    con, _abrir = abrir
+    popular(con)
+    at = _abrir()
+    assert any("Nenhum investimento" in i.value for i in at.info)
+    banco.gravar_equipe(con, 2026, 1, "PODA", "Investimento", 500_000.0, 400_000.0, 100_000.0, 0.0, AUTOR)
+    at.run()
+    assert "R$ 500.000" in html(at) and "R$ 140.000" in html(at) and "R$ 640.000" not in html(at)
 
 
 def test_banco_vazio_explica_o_que_fazer(abrir):
@@ -83,5 +93,5 @@ def test_banco_vazio_explica_o_que_fazer(abrir):
 
 def test_nome_de_segmento_nao_vira_html(abrir):
     con, _abrir = abrir
-    banco.gravar_custeio(con, 2026, 1, "<b>X</b>", 1.0, 0.0, 0.0, AUTOR)
+    banco.gravar_equipe(con, 2026, 1, "<b>X</b>", "Custeio", 1.0, 1.0, 0.0, 0.0, AUTOR)
     assert "<b>X</b>" not in html(_abrir())

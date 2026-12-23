@@ -36,9 +36,12 @@ Para instalar no servidor da empresa, siga [deploy/README.md](deploy/README.md).
 
 ### Bot
 
-- `/lancar`: escolhe valor recebido, meta ou custeio, depois o ano e o mês, digita o valor e confirma.
+- `/lancar`: pergunta o mês, a equipe, o tipo (Custeio ou Investimento) e os quatro valores: validado, pago, não pago e pago a mais. No fim, mostra um resumo para confirmar.
+- `/meta`: cadastra a meta de um mês.
 - `/cancelar`: desiste do lançamento.
-- Lançar de novo o mesmo mês corrige o valor anterior. O histórico fica na tabela `lancamentos`.
+- Lançar de novo o mesmo mês, equipe e tipo corrige os valores anteriores. O histórico fica na tabela `lancamentos`.
+
+O valor do boletim no primeiro gráfico é a soma de **pago + pago a mais** de todas as equipes, em custeio e investimento. Meses com total fechado, como os que vieram da planilha, mantêm esse total até alguém tocar em "Usar a soma das equipes" no bot.
 
 ### Testes
 
