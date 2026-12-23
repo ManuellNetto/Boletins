@@ -3,14 +3,20 @@ import asyncio
 import json
 from datetime import datetime
 
+import pytest
 from telegram import Update
 from telegram.request import BaseRequest
 
 from boletins import banco
-from boletins.bot import criar_aplicacao
+from boletins.bot import criar_aplicacao, ultimos_meses
+from boletins.config import FUSO
+from boletins.formato import MESES_ABREV
 
 ANA, ESTRANHO = 10, 99
-ANO = datetime.now().year
+AGORA = datetime.now(FUSO)
+ANO, MES = AGORA.year, AGORA.month
+ESTE_MES = f"{MESES_ABREV[MES - 1]}/{ANO % 100}"
+AUTOR = banco.Autor(1, "x")
 
 
 class TelegramSimulado(BaseRequest):
@@ -81,61 +87,128 @@ class Conversa:
         asyncio.run(tudo())
 
 
-INICIO = [("texto", "/lancar")]
-VALOR = INICIO + [("botao", "Valor recebido"), ("botao", str(ANO)), ("botao", "Nov")]
+SIM = ("botao", "✅ Confirmar")
 
 
-def test_lanca_valor_do_mes_depois_de_confirmar(con):
+@pytest.fixture
+def con(con):
+    banco.gravar_equipe(con, ANO - 1, 1, "PODA", "Custeio", 1.0, 1.0, 0.0, 0.0, AUTOR)
+    banco.gravar_equipe(con, ANO - 1, 1, "OUTRAS EQUIPES", "Custeio", 1.0, 1.0, 0.0, 0.0, AUTOR)
+    return con
+
+
+def ate_valores(equipe="PODA", tipo="Investimento"):
+    return [("texto", "/lancar"), ("botao", ESTE_MES), ("botao", equipe), ("botao", tipo)]
+
+
+def valores(*textos):
+    return [("texto", t) for t in textos]
+
+
+def lancados(con):
+    return banco.ler_equipes(con, ANO)
+
+
+def test_sequencia_mes_equipe_tipo_e_os_quatro_valores(con):
     c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "1.234,50"))
-    assert "R$ 1.234,50" in c.ultima
-    assert banco.ler_boletim(con, ANO) == []
-    c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "1.234,50"), ("botao", "✅ Confirmar"))
-    assert banco.ler_boletim(con, ANO) == [{"mes": 11, "valor": 1234.5, "meta": None}]
-    assert banco.ultimo_lancamento(con)["autor_id"] == ANA
+    c.rodar(*ate_valores(), *valores("1.000,50", "800", "200,50", "30"), SIM)
+    perguntas = [e["text"].splitlines()[-1] for e in c.rede.enviados[:8]]
+    for texto, parte in zip(perguntas, ("mês", "equipe", "Custeio ou Investimento", "VALIDADO", "PAGO",
+                                        "NÃO PAGO", "PAGO A MAIS", "Confirma?")):
+        assert parte in texto
+    assert lancados(con) == [{"mes": MES, "equipe": "PODA", "tipo": "Investimento", "validado": 1000.5,
+                              "pago": 800.0, "nao_pago": 200.5, "pago_a_mais": 30.0}]
 
 
-def test_resumo_mostra_o_valor_que_sera_substituido(con):
-    banco.gravar_valor(con, ANO, 11, 900.0, banco.Autor(1, "x"))
-    c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "1000"))
-    assert "R$ 900,00" in c.ultima and "R$ 1.000,00" in c.ultima
-
-
-def test_valor_invalido_pede_de_novo_sem_perder_o_lancamento(con):
-    c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "mil reais"), ("texto", "1000"), ("botao", "✅ Confirmar"))
-    assert banco.ler_boletim(con, ANO)[0]["valor"] == 1000.0
+def test_nada_e_gravado_antes_de_confirmar(con):
+    Conversa(con).rodar(*ate_valores(), *valores("1", "1", "0", "0"))
+    assert lancados(con) == []
 
 
 def test_cancelar_nao_grava(con):
+    Conversa(con).rodar(*ate_valores(), *valores("1", "1", "0", "0"), ("botao", "❌ Cancelar"))
+    assert lancados(con) == []
+
+
+def test_resumo_mostra_o_valor_que_sera_substituido(con):
+    banco.gravar_equipe(con, ANO, MES, "PODA", "Investimento", 900.0, 900.0, 0.0, 0.0, AUTOR)
     c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "1000"), ("botao", "❌ Cancelar"))
-    assert banco.ler_boletim(con, ANO) == []
+    c.rodar(*ate_valores(), *valores("1000", "1000", "0", "0"))
+    assert "R$ 1.000,00 (substitui R$ 900,00)" in c.ultima
+
+
+def test_resumo_avisa_quando_pago_mais_nao_pago_nao_fecha_com_o_validado(con):
+    c = Conversa(con)
+    c.rodar(*ate_valores(), *valores("100", "80", "10", "0"))
+    assert "⚠️" in c.ultima and "R$ 90,00" in c.ultima
+    c.rodar(*ate_valores(), *valores("100", "80", "20", "0"))
+    assert "⚠️" not in c.ultima
+
+
+def test_valor_invalido_pede_de_novo_sem_perder_o_lancamento(con):
+    Conversa(con).rodar(*ate_valores(), *valores("cem", "100", "100", "0", "0"), SIM)
+    assert lancados(con)[0]["validado"] == 100.0
+
+
+def test_mostra_o_total_do_boletim_depois_de_gravar(con):
+    banco.gravar_equipe(con, ANO, MES, "PODA", "Custeio", 50.0, 50.0, 0.0, 0.0, AUTOR)
+    c = Conversa(con)
+    c.rodar(*ate_valores(), *valores("100", "100", "0", "0"), SIM)
+    assert "R$ 150,00" in c.ultima
+
+
+def test_mes_com_total_fechado_so_muda_se_a_pessoa_pedir(con):
+    banco.gravar_total(con, ANO, MES, 9000.0, AUTOR)
+    c = Conversa(con)
+    c.rodar(*ate_valores(), *valores("100", "100", "0", "0"), SIM)
+    assert "R$ 9.000,00" in c.ultima
+    assert banco.ler_boletim(con, ANO)[0]["valor"] == 9000.0
+    c.rodar(("botao", "Usar a soma das equipes"))
+    assert banco.ler_boletim(con, ANO)[0]["valor"] == 100.0
+    assert banco.ultimo_lancamento(con)["autor_id"] == ANA
+
+
+def test_quem_perdeu_o_acesso_nao_troca_o_total(con):
+    banco.gravar_total(con, ANO, MES, 9000.0, AUTOR)
+    Conversa(con, usuario=ESTRANHO).rodar(("dado", f"soma:{ANO}:{MES}"))
+    assert banco.total_fechado(con, ANO, MES) == 9000.0
+
+
+def test_equipe_nova_e_cadastrada_no_lancamento(con):
+    Conversa(con).rodar(("texto", "/lancar"), ("botao", ESTE_MES), ("botao", "➕ Outra equipe"),
+                        ("texto", " construção  norte "), ("botao", "Investimento"),
+                        *valores("5", "5", "0", "0"), SIM)
+    assert lancados(con)[0]["equipe"] == "CONSTRUÇÃO NORTE"
+
+
+def test_nome_de_equipe_que_ja_existe_nao_vira_outra(con):
+    banco.gravar_equipe(con, ANO - 1, 1, "MANUTENÇÃO", "Custeio", 1.0, 1.0, 0.0, 0.0, AUTOR)
+    Conversa(con).rodar(("texto", "/lancar"), ("botao", ESTE_MES), ("botao", "➕ Outra equipe"),
+                        ("texto", "manutencao"), ("botao", "Custeio"), *valores("5", "5", "0", "0"), SIM)
+    assert lancados(con)[0]["equipe"] == "MANUTENÇÃO"
+
+
+def test_oferece_os_ultimos_doze_meses_virando_o_ano():
+    meses = ultimos_meses(datetime(2027, 1, 5))
+    assert meses[0] == (2026, 2) and meses[-2:] == [(2026, 12), (2027, 1)] and len(meses) == 12
 
 
 def test_lanca_meta_do_ano_seguinte(con):
-    c = Conversa(con)
-    c.rodar(*INICIO, ("botao", "Meta"), ("botao", str(ANO + 1)), ("botao", "Jan"),
-            ("texto", "500"), ("botao", "✅ Confirmar"))
+    Conversa(con).rodar(("texto", "/meta"), ("botao", str(ANO + 1)), ("botao", "Jan"), ("texto", "500"), SIM)
     assert banco.ler_boletim(con, ANO + 1) == [{"mes": 1, "valor": None, "meta": 500.0}]
 
 
-def test_lanca_os_tres_valores_do_custeio(con):
-    banco.gravar_custeio(con, ANO, 1, "OUTRAS EQUIPES", 1.0, 0.0, 0.0, banco.Autor(1, "x"))
-    c = Conversa(con)
-    c.rodar(*INICIO, ("botao", "Custeio"), ("botao", str(ANO)), ("botao", "Set"),
-            ("botao", "OUTRAS EQUIPES"), ("texto", "100"), ("texto", "20"), ("texto", "0"),
-            ("botao", "✅ Confirmar"))
-    assert banco.ler_custeio(con, ANO)[1] == {
-        "mes": 9, "segmento": "OUTRAS EQUIPES", "pago": 100.0, "nao_pago": 20.0, "pago_a_mais": 0.0}
-
-
 def test_quem_nao_esta_na_lista_nao_lanca_e_recebe_o_proprio_id(con):
-    c = Conversa(con, usuario=ESTRANHO)
+    for comando in ("/lancar", "/meta"):
+        c = Conversa(con, usuario=ESTRANHO)
+        c.rodar(("texto", comando))
+        assert str(ESTRANHO) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
+
+
+def test_sem_lista_de_autorizados_ninguem_lanca_mas_descobre_o_id(con):
+    c = Conversa(con, autorizados=set())
     c.rodar(("texto", "/lancar"))
-    assert str(ESTRANHO) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
+    assert str(ANA) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
 
 
 def test_nao_responde_em_grupo(con):
@@ -146,20 +219,13 @@ def test_nao_responde_em_grupo(con):
 
 def test_botao_de_conversa_antiga_avisa_para_recomecar(con):
     c = Conversa(con)
-    c.rodar(("dado", "ok"))
+    c.rodar(("dado", "ok:sim:0000"))
     assert "/lancar" in c.ultima
-    assert banco.anos(con) == []
-
-
-def test_sem_lista_de_autorizados_ninguem_lanca_mas_descobre_o_id(con):
-    c = Conversa(con, autorizados=set())
-    c.rodar(("texto", "/lancar"))
-    assert str(ANA) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
 
 
 def test_confirmar_de_um_resumo_antigo_nao_grava_o_novo(con):
     c = Conversa(con)
-    c.rodar(*VALOR, ("texto", "1000"))
+    c.rodar(*ate_valores(), *valores("1", "1", "0", "0"))
     antigo = c.rede.enviados[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-    c.rodar(*VALOR, ("texto", "2000"), ("dado", antigo))
-    assert banco.ler_boletim(con, ANO) == []
+    c.rodar(*ate_valores(), *valores("2", "2", "0", "0"), ("dado", antigo))
+    assert lancados(con) == []

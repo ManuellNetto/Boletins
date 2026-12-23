@@ -1,6 +1,6 @@
 import pytest
 
-from boletins.calculos import resumo_boletim, resumo_custeio
+from boletins.calculos import resumo_boletim, resumo_equipes
 
 
 def linhas(valores, meta=100.0):
@@ -30,19 +30,19 @@ def test_grafico_tem_os_doze_meses_mesmo_com_um_so_lancado():
     assert len(r.valores) == len(r.metas) == len(r.projecao) == 12
 
 
-CUSTEIO = [
-    {"mes": 1, "segmento": "PODA", "pago": 80.0, "nao_pago": 20.0, "pago_a_mais": 5.0},
-    {"mes": 2, "segmento": "TAT", "pago": 100.0, "nao_pago": 0.0, "pago_a_mais": 0.0},
+EQUIPES = [
+    {"mes": 1, "equipe": "PODA", "validado": 100.0, "pago": 80.0, "nao_pago": 20.0, "pago_a_mais": 5.0},
+    {"mes": 2, "equipe": "TAT", "validado": 100.0, "pago": 100.0, "nao_pago": 0.0, "pago_a_mais": 0.0},
 ]
 
 
-def test_custeio_soma_validado_como_pago_mais_nao_pago():
-    r = resumo_custeio(CUSTEIO)
+def test_resumo_das_equipes():
+    r = resumo_equipes(EQUIPES)
     assert (r.validado, r.pago, r.nao_pago, r.extra) == (200.0, 180.0, 20.0, 5.0)
     assert r.pct_pago == pytest.approx(90.0)
     assert r.por_mes == [(1, 100.0, 80.0), (2, 100.0, 100.0)]
-    assert r.por_segmento["pago"] == [("TAT", 100.0), ("PODA", 80.0)]
+    assert r.por_equipe["pago"] == [("TAT", 100.0), ("PODA", 80.0)]
 
 
-def test_custeio_vazio_nao_divide_por_zero():
-    assert resumo_custeio([]).pct_pago == 0
+def test_sem_equipes_nao_divide_por_zero():
+    assert resumo_equipes([]).pct_pago == 0

@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from boletins import banco
-from boletins.calculos import resumo_boletim, resumo_custeio
+from boletins.calculos import resumo_boletim, resumo_equipes
 from boletins.config import caminho_banco
 from boletins.formato import MESES, MESES_ABREV, brl, brl_curto, pct
 
@@ -43,7 +43,7 @@ CSS = """
 .anel{height:395px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center}
 .anel svg{width:210px;height:210px}
 .anel .sub{color:#52606b;font-size:13px}
-.st-key-caixa_boletim,.st-key-caixa_custeio{background:#fff;border:1px solid #dce2e7;border-radius:10px;padding:16px 18px;gap:0}
+.st-key-caixa_boletim,.st-key-caixa_custeio,.st-key-caixa_investimento{background:#fff;border:1px solid #dce2e7;border-radius:10px;padding:16px 18px;gap:0}
 .tit-grafico{font-size:15px;font-weight:700;margin-bottom:16px}
 [data-testid="stForm"]{background:#fff;max-width:380px;margin:8vh auto 0}
 [data-testid="stSidebar"] .marca img{width:130px;display:block;margin-bottom:14px}
@@ -89,9 +89,10 @@ def logo():
 def lateral(anos, ano_inicial):
     with st.sidebar:
         html(f'<div class="marca"><img src="data:image/png;base64,{logo()}" alt="DPL Construções">'
-             '<div class="nome">Boletins DPL</div><div class="sub">Recebimento e custeio</div></div>')
+             '<div class="nome">Boletins DPL</div><div class="sub">Custeio e investimento</div></div>')
         html('<div class="menu"><a href="#boletins" target="_self">Boletins anuais</a>'
-             '<a href="#custeio" target="_self">Custeio</a></div>')
+             '<a href="#custeio" target="_self">Custeio</a>'
+             '<a href="#investimento" target="_self">Investimento</a></div>')
         st.divider()
         return st.selectbox("ANO", anos, index=anos.index(ano_inicial), key="ano")
 
@@ -171,18 +172,18 @@ def anel(r):
     html(f'<div class="caixa anel"><div class="tit">Percentual do apontado que foi pago</div>'
          f'<svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="70" stroke="{BORDA}" stroke-width="12" fill="none"/>'
          f'<circle cx="80" cy="80" r="70" stroke="{AZUL}" stroke-width="12" fill="none"'
-         f' stroke-dasharray="{volta}" stroke-dashoffset="{volta * (1 - r.pct_pago / 100)}"'
+         f' stroke-dasharray="{volta}" stroke-dashoffset="{volta * (1 - min(r.pct_pago, 100) / 100)}"'
          f' transform="rotate(-90 80 80)"/><text x="80" y="89" text-anchor="middle" fill="{AZUL}"'
          f' font-size="26" font-weight="700">{pct(r.pct_pago)}</text></svg>'
          f'<div class="sub">{brl(r.pago)} pagos de {brl(r.validado)} validados</div></div>')
 
 
-def por_setor(titulo, itens, cor):
+def por_equipe(titulo, itens, cor):
     total = sum(v for _, v in itens)
     linhas = ""
-    for setor, valor in itens:
+    for equipe, valor in itens:
         parte = valor / total * 100 if total else 0
-        linhas += (f'<tr><td>{escape(setor)}</td><td class="trilha"><div class="trilho">'
+        linhas += (f'<tr><td>{escape(equipe)}</td><td class="trilha"><div class="trilho">'
                    f'<div style="width:{parte:.1f}%;background:{cor}"></div></div></td>'
                    f'<td>{brl(valor)}</td><td>{pct(parte)}</td></tr>')
     html(f'<div class="caixa"><div class="tit">{titulo}</div><table>{linhas}'
@@ -190,40 +191,40 @@ def por_setor(titulo, itens, cor):
          f'<td>{"100%" if total else "—"}</td></tr></table></div>')
 
 
-def secao_custeio(linhas, ano):
+def secao_equipes(tipo, linhas, ano):
     titulo, a, b = st.columns([3, 1, 1], vertical_alignment="bottom")
     with titulo:
-        cabecalho("custeio", "Custeio", f"{ano} · validado, pago e ordens extras por setor")
+        cabecalho(tipo.lower(), tipo, f"{ano} · validado, pago e pago a mais por equipe")
     if not linhas:
-        st.info(f"Nenhum custeio lançado em {ano}.")
+        st.info(f"Nenhum {tipo.lower()} lançado em {ano}.")
         return
-    setor = a.selectbox("Setor", [None, *sorted({l["segmento"] for l in linhas})], key="setor",
-                        format_func=lambda s: s or "Todos os setores")
-    mes = b.selectbox("Mês", [None, *sorted({l["mes"] for l in linhas})], key="mes_custeio",
+    equipe = a.selectbox("Equipe", [None, *sorted({l["equipe"] for l in linhas})], key=f"equipe_{tipo}",
+                         format_func=lambda s: s or "Todas as equipes")
+    mes = b.selectbox("Mês", [None, *sorted({l["mes"] for l in linhas})], key=f"mes_{tipo}",
                       format_func=lambda m: MESES[m - 1] if m else "Todos os meses")
-    filtradas = [l for l in linhas if setor in (None, l["segmento"]) and mes in (None, l["mes"])]
-    r = resumo_custeio(filtradas)
+    filtradas = [l for l in linhas if equipe in (None, l["equipe"]) and mes in (None, l["mes"])]
+    r = resumo_equipes(filtradas)
     do_validado = lambda v: f"{pct(v / r.validado * 100 if r.validado else 0)} do validado"
     cards(
         (AZUL, "Total validado", brl(r.validado), f"{len(filtradas)} registros"),
         (AZUL, "Total pago", brl(r.pago), do_validado(r.pago)),
         (VERMELHO, "Não pago", brl(r.nao_pago), do_validado(r.nao_pago)),
-        (TEXTO, "Ordens extras", brl(r.extra), "Valores pagos a mais"))
+        (TEXTO, "Pago a mais", brl(r.extra), "Serviços atrasados de outros meses"))
 
     nomes = [MESES_ABREV[m - 1] for m, _, _ in r.por_mes]
     esquerda, direita = st.columns([2, 1])
     with esquerda:
-        grafico("Validado vs pago por mês", "custeio",
+        grafico("Validado vs pago por mês", tipo.lower(),
                 barras("Validado", nomes, [v for _, v, _ in r.por_mes], AZUL_CLARO),
                 barras("Pago", nomes, [p for _, _, p in r.por_mes], AZUL),
                 barmode="group", bargroupgap=0.04)
     with direita:
         anel(r)
-    for coluna, titulo_setor, campo, cor in zip(
-            st.columns(3), ("Pago por setor", "Não pago por setor", "Ordens extras por setor"),
+    for coluna, titulo_equipe, campo, cor in zip(
+            st.columns(3), ("Pago por equipe", "Não pago por equipe", "Pago a mais por equipe"),
             ("pago", "nao_pago", "pago_a_mais"), (AZUL, VERMELHO, LARANJA)):
         with coluna:
-            por_setor(titulo_setor, r.por_segmento[campo], cor)
+            por_equipe(titulo_equipe, r.por_equipe[campo], cor)
 
 
 def ler(funcao, *args):
@@ -237,7 +238,9 @@ def ler(funcao, *args):
 @st.fragment(run_every="1m")
 def dash(ano):
     secao_boletim(ler(banco.ler_boletim, ano), ano, ler(banco.ultimo_lancamento))
-    secao_custeio(ler(banco.ler_custeio, ano), ano)
+    linhas = ler(banco.ler_equipes, ano)
+    for tipo in banco.TIPOS:
+        secao_equipes(tipo, [l for l in linhas if l["tipo"] == tipo], ano)
 
 
 def principal():

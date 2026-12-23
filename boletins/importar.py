@@ -34,11 +34,11 @@ def importar(con, arquivo_boletim, arquivo_custeio, ano):
                for r in _linhas(arquivo_custeio)]
     for mes, valor, meta in boletim:
         if valor is not None:
-            banco.gravar_valor(con, ano, mes, valor, AUTOR)
+            banco.gravar_total(con, ano, mes, valor, AUTOR)
         if meta is not None:
             banco.gravar_meta(con, ano, mes, meta, AUTOR)
-    for linha in custeio:
-        banco.gravar_custeio(con, ano, *linha, AUTOR)
+    for mes, equipe, pago, nao_pago, pago_a_mais in custeio:
+        banco.gravar_equipe(con, ano, mes, equipe, "Custeio", pago + nao_pago, pago, nao_pago, pago_a_mais, AUTOR)
     return len(boletim), len(custeio)
 
 

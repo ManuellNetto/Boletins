@@ -53,7 +53,7 @@ sudo systemctl restart cloudflared
 cd boletins-codigo && git pull && sudo bash deploy/instalar.sh
 ```
 
-A senha, o token e os lançamentos são mantidos.
+A senha, o token e os lançamentos são mantidos. Antes de trocar o programa, o instalador guarda uma cópia do banco em `/var/lib/boletins/antes-de-atualizar`.
 
 ## Onde fica cada coisa
 
