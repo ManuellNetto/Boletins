@@ -19,7 +19,8 @@ from . import banco
 from .config import FUSO, caminho_banco, ids_autorizados
 from .formato import MESES, MESES_ABREV, brl, ler_valor
 
-MES, EQUIPE, NOVA_EQUIPE, TIPO, META_ANO, META_MES, DIGITAR, CONFIRMAR = range(8)
+(MES, EQUIPE, NOVA_EQUIPE, TIPO, META_ANO, META_MES, DIGITAR, CONFIRMAR,
+ EXCLUIR_MES, EXCLUIR_EQUIPE, EXCLUIR_TIPO, EXCLUIR_CONFIRMAR) = range(12)
 
 PERGUNTAS = {
     "validado": "valor VALIDADO",
@@ -41,6 +42,10 @@ def ultimos_meses(hoje):
 def _teclado(opcoes, prefixo, colunas=1):
     botoes = [InlineKeyboardButton(rotulo, callback_data=f"{prefixo}:{dado}") for dado, rotulo in opcoes]
     return InlineKeyboardMarkup([botoes[i:i + colunas] for i in range(0, len(botoes), colunas)])
+
+
+def _teclado_meses(meses, prefixo):
+    return _teclado([(f"{a}:{m}", f"{MESES_ABREV[m - 1]}/{a % 100}") for a, m in meses], prefixo, 3)
 
 
 def _nome_do_mes(ano, mes):
@@ -76,8 +81,8 @@ class Lancamento:
             return ConversationHandler.END
         context.user_data.clear()
         context.user_data.update(campos=banco.CAMPOS_EQUIPE, novos={})
-        meses = [(f"{a}:{m}", f"{MESES_ABREV[m - 1]}/{a % 100}") for a, m in ultimos_meses(datetime.now(FUSO))]
-        await update.message.reply_text("Qual é o mês do lançamento?", reply_markup=_teclado(meses, "mes", 3))
+        await update.message.reply_text("Qual é o mês do lançamento?", reply_markup=_teclado_meses(
+            ultimos_meses(datetime.now(FUSO)), "mes"))
         return MES
 
     async def mes(self, update, context):
@@ -194,16 +199,85 @@ class Lancamento:
             banco.gravar_meta(self.con, ano, mes, novos["meta"], autor)
         else:
             banco.gravar_equipe(self.con, ano, mes, dados["equipe"], dados["tipo"], **novos, autor=autor)
-            soma = brl(banco.soma_das_equipes(self.con, ano, mes), centavos=True)
-            fechado = banco.total_fechado(self.con, ano, mes)
-            if fechado is None:
-                texto += f"Boletim de {_nome_do_mes(ano, mes)} até agora (pago + pago a mais): {soma}\n\n"
-            else:
-                texto += (f"O boletim de {_nome_do_mes(ano, mes)} continua com o total já fechado de "
-                          f"{brl(fechado, centavos=True)}. A soma das equipes está em {soma}.\n\n")
-                teclado = _teclado([(f"{ano}:{mes}", "Usar a soma das equipes")], "soma")
+            situacao, teclado = self._boletim(ano, mes)
+            texto += situacao + "\n\n"
         await update.callback_query.edit_message_text(
             texto + "Para outro lançamento: /lancar", reply_markup=teclado)
+        return ConversationHandler.END
+
+    def _boletim(self, ano, mes):
+        """Como ficou o total do mês e, se ele estiver fechado, o botão para trocar pela soma."""
+        soma = brl(banco.soma_das_equipes(self.con, ano, mes), centavos=True)
+        fechado = banco.total_fechado(self.con, ano, mes)
+        if fechado is None:
+            return f"Boletim de {_nome_do_mes(ano, mes)} até agora (pago + pago a mais): {soma}", None
+        return (f"O boletim de {_nome_do_mes(ano, mes)} continua com o total já fechado de "
+                f"{brl(fechado, centavos=True)}. A soma das equipes está em {soma}.",
+                _teclado([(f"{ano}:{mes}", "Usar a soma das equipes")], "soma"))
+
+    # Exclusão: mês, equipe e tipo, só com o que existe
+
+    async def excluir(self, update, context):
+        if not await self._pode(update):
+            return ConversationHandler.END
+        context.user_data.clear()
+        meses = banco.meses_com_equipes(self.con, 12)
+        if not meses:
+            await update.message.reply_text("Não há lançamentos para excluir.")
+            return ConversationHandler.END
+        await update.message.reply_text(
+            "Excluir um lançamento de qual mês?", reply_markup=_teclado_meses(meses, "exmes"))
+        return EXCLUIR_MES
+
+    async def excluir_mes(self, update, context):
+        dados = context.user_data
+        dados["ano"], dados["mes"] = map(int, (await self._escolha(update)).split(":"))
+        dados["linhas"] = [r for r in banco.ler_equipes(self.con, dados["ano"]) if r["mes"] == dados["mes"]]
+        dados["equipes"] = sorted({r["equipe"] for r in dados["linhas"]})
+        await update.callback_query.edit_message_text(
+            f"Excluir · {_titulo(dados)}\n\nDe qual equipe?",
+            reply_markup=_teclado(enumerate(dados["equipes"]), "exequipe", 2))
+        return EXCLUIR_EQUIPE
+
+    async def excluir_equipe(self, update, context):
+        dados = context.user_data
+        dados["equipe"] = dados["equipes"][int(await self._escolha(update))]
+        tipos = [r["tipo"] for r in dados["linhas"] if r["equipe"] == dados["equipe"]]
+        await update.callback_query.edit_message_text(
+            f"Excluir · {_titulo(dados)}\n\nQual tipo?", reply_markup=_teclado([(t, t) for t in tipos], "extipo", 2))
+        return EXCLUIR_TIPO
+
+    async def excluir_tipo(self, update, context):
+        context.user_data["tipo"] = await self._escolha(update)
+        return await self._conferir_exclusao(update, context.user_data)
+
+    async def _conferir_exclusao(self, update, dados, aviso=""):
+        dados["conferido"] = self._lancado(dados)
+        if not dados["conferido"]:
+            await update.callback_query.edit_message_text("Esse lançamento já não existe.")
+            return ConversationHandler.END
+        valores = "\n".join(f"{ROTULOS[c]}: {brl(dados['conferido'][c], centavos=True)}" for c in banco.CAMPOS_EQUIPE)
+        dados["senha"] = secrets.token_hex(4)
+        await update.callback_query.edit_message_text(
+            f"{aviso}Excluir este lançamento?\n\n{_titulo(dados)}\n{valores}", reply_markup=_teclado(
+                [(f"sim:{dados['senha']}", "🗑️ Excluir"), (f"nao:{dados['senha']}", "Manter")], "exok", 2))
+        return EXCLUIR_CONFIRMAR
+
+    async def excluir_confirmar(self, update, context):
+        dados = context.user_data
+        resposta, senha = (await self._escolha(update)).split(":")
+        if senha != dados["senha"]:
+            await update.callback_query.edit_message_text("Esta confirmação é antiga. Use a mais recente.")
+            return EXCLUIR_CONFIRMAR
+        if resposta == "nao":
+            await update.callback_query.edit_message_text("Nada foi excluído.")
+            return ConversationHandler.END
+        if self._lancado(dados) != dados["conferido"]:
+            return await self._conferir_exclusao(update, dados, "⚠️ Os valores mudaram. Confira de novo.\n\n")
+        banco.excluir_equipe(self.con, dados["ano"], dados["mes"], dados["equipe"], dados["tipo"], self._autor(update))
+        situacao, teclado = self._boletim(dados["ano"], dados["mes"])
+        await update.callback_query.edit_message_text(
+            f"🗑️ Excluído\n{_titulo(dados)}\n\n{situacao}", reply_markup=teclado)
         return ConversationHandler.END
 
     async def usar_soma(self, update, context):
@@ -226,7 +300,7 @@ class Lancamento:
 
     async def ajuda(self, update, context):
         await update.message.reply_text(
-            "/lancar: valores de uma equipe no mês\n/meta: meta do mês\n/cancelar: desistir do lançamento")
+            "/lancar: valores de uma equipe no mês\n/excluir: apagar um lançamento errado\n/meta: meta do mês\n/cancelar: desistir do lançamento")
 
     async def _escolha(self, update):
         await update.callback_query.answer()
@@ -237,11 +311,14 @@ class Lancamento:
 
     def _atuais(self, d):
         if "meta" in d["novos"]:
-            linhas = banco.ler_boletim(self.con, d["ano"])
-        else:
-            linhas = [r for r in banco.ler_equipes(self.con, d["ano"])
-                      if (r["equipe"], r["tipo"]) == (d["equipe"], d["tipo"])]
-        return next((r for r in linhas if r["mes"] == d["mes"]), {})
+            return next((r for r in banco.ler_boletim(self.con, d["ano"]) if r["mes"] == d["mes"]), {})
+        return self._lancado(d)
+
+    def _lancado(self, d):
+        """O que está no banco para o mês, a equipe e o tipo escolhidos."""
+        chave = (d["mes"], d["equipe"], d["tipo"])
+        return next((r for r in banco.ler_equipes(self.con, d["ano"])
+                     if (r["mes"], r["equipe"], r["tipo"]) == chave), {})
 
 
 def criar_aplicacao(token, con, autorizados, request=None):
@@ -256,7 +333,8 @@ def criar_aplicacao(token, con, autorizados, request=None):
     # Aviso sobre botões de mensagens antigas; aqui eles já são tratados em botao_antigo e na senha.
     warnings.filterwarnings("ignore", ".*per_message=False", PTBUserWarning)
     app.add_handler(ConversationHandler(
-        entry_points=[CommandHandler("lancar", l.lancar, privado), CommandHandler("meta", l.meta, privado)],
+        entry_points=[CommandHandler("lancar", l.lancar, privado), CommandHandler("meta", l.meta, privado),
+                      CommandHandler("excluir", l.excluir, privado)],
         states={
             MES: [CallbackQueryHandler(l.mes, "^mes:")],
             EQUIPE: [CallbackQueryHandler(l.equipe, "^equipe:")],
@@ -266,6 +344,10 @@ def criar_aplicacao(token, con, autorizados, request=None):
             META_MES: [CallbackQueryHandler(l.meta_mes, "^metames:")],
             DIGITAR: [MessageHandler(texto, l.digitar)],
             CONFIRMAR: [CallbackQueryHandler(l.confirmar, "^ok:")],
+            EXCLUIR_MES: [CallbackQueryHandler(l.excluir_mes, "^exmes:")],
+            EXCLUIR_EQUIPE: [CallbackQueryHandler(l.excluir_equipe, "^exequipe:")],
+            EXCLUIR_TIPO: [CallbackQueryHandler(l.excluir_tipo, "^extipo:")],
+            EXCLUIR_CONFIRMAR: [CallbackQueryHandler(l.excluir_confirmar, "^exok:")],
         },
         fallbacks=[CommandHandler("cancelar", l.cancelar, privado)],
         allow_reentry=True))

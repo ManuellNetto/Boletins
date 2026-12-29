@@ -37,6 +37,7 @@ Para instalar no servidor da empresa, siga [deploy/README.md](deploy/README.md).
 ### Bot
 
 - `/lancar`: pergunta o mês, a equipe, o tipo (Custeio ou Investimento) e os quatro valores: validado, pago, não pago e pago a mais. No fim, mostra um resumo para confirmar.
+- `/excluir`: apaga o lançamento de uma equipe. Pergunta mês, equipe e tipo, mostra os valores e pede confirmação. O que foi apagado fica no histórico.
 - `/meta`: cadastra a meta de um mês.
 - `/cancelar`: desiste do lançamento.
 - Lançar de novo o mesmo mês, equipe e tipo corrige os valores anteriores. O histórico fica na tabela `lancamentos`.

@@ -124,3 +124,19 @@ def test_dash_e_bot_podem_atualizar_o_banco_ao_mesmo_tempo(caminho_v1):
     con = banco.conectar(caminho_v1)
     assert len(banco.ler_equipes(con, 2026)) == 2
     con.close()
+
+
+def test_excluir_apaga_so_aquela_equipe_e_tipo_e_guarda_no_historico(con):
+    equipe(con, 11, "TAT", "Custeio", 100.0)
+    equipe(con, 11, "TAT", "Investimento", 1000.0)
+    assert banco.excluir_equipe(con, 2026, 11, "TAT", "Investimento", BIA)
+    assert [(l["equipe"], l["tipo"]) for l in banco.ler_equipes(con, 2026)] == [("TAT", "Custeio")]
+    assert valor(con, 11) == 100.0
+    historico = con.execute("select campo, anterior, novo from lancamentos where autor_id = 20 order by id").fetchall()
+    assert [tuple(r) for r in historico] == [
+        ("validado", 1000.0, None), ("pago", 1000.0, None), ("nao_pago", 0.0, None), ("pago_a_mais", 0.0, None)]
+
+
+def test_excluir_o_que_ja_foi_excluido_nao_mexe_no_historico(con):
+    assert not banco.excluir_equipe(con, 2026, 11, "TAT", "Custeio", BIA)
+    assert banco.ultimo_lancamento(con) is None

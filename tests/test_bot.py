@@ -79,6 +79,9 @@ class Conversa:
     def ultima(self):
         return self.rede.enviados[-1]["text"]
 
+    def botoes(self):
+        return [b["text"] for linha in self.rede.enviados[-1]["reply_markup"]["inline_keyboard"] for b in linha]
+
     def rodar(self, *passos):
         async def tudo():
             async with self.app:
@@ -199,7 +202,7 @@ def test_lanca_meta_do_ano_seguinte(con):
 
 
 def test_quem_nao_esta_na_lista_nao_lanca_e_recebe_o_proprio_id(con):
-    for comando in ("/lancar", "/meta"):
+    for comando in ("/lancar", "/meta", "/excluir"):
         c = Conversa(con, usuario=ESTRANHO)
         c.rodar(("texto", comando))
         assert str(ESTRANHO) in c.ultima and "reply_markup" not in c.rede.enviados[-1]
@@ -229,3 +232,74 @@ def test_confirmar_de_um_resumo_antigo_nao_grava_o_novo(con):
     antigo = c.rede.enviados[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
     c.rodar(*ate_valores(), *valores("2", "2", "0", "0"), ("dado", antigo))
     assert lancados(con) == []
+
+
+EXCLUIR = ("botao", "🗑️ Excluir")
+
+
+@pytest.fixture
+def com_lancamentos(con):
+    for equipe, tipo, valor in (("PODA", "Custeio", 50.0), ("PODA", "Investimento", 700.0), ("TAT", "Custeio", 30.0)):
+        banco.gravar_equipe(con, ANO, MES, equipe, tipo, valor, valor, 0.0, 0.0, AUTOR)
+    return con
+
+
+ATE_EXCLUIR = [("texto", "/excluir"), ("botao", ESTE_MES), ("botao", "PODA"), ("botao", "Investimento")]
+
+
+def test_excluir_mostra_os_valores_e_so_apaga_depois_de_confirmar(com_lancamentos):
+    con = com_lancamentos
+    c = Conversa(con)
+    c.rodar(*ATE_EXCLUIR)
+    assert "PODA · Investimento" in c.ultima and "R$ 700,00" in c.ultima
+    assert len(lancados(con)) == 3
+    c.rodar(*ATE_EXCLUIR, EXCLUIR)
+    assert [(l["equipe"], l["tipo"]) for l in lancados(con)] == [("PODA", "Custeio"), ("TAT", "Custeio")]
+    assert "R$ 80,00" in c.ultima
+    assert banco.ultimo_lancamento(con)["autor_id"] == ANA
+
+
+def test_desistir_de_excluir_mantem_tudo(com_lancamentos):
+    Conversa(com_lancamentos).rodar(*ATE_EXCLUIR, ("botao", "Manter"))
+    assert len(lancados(com_lancamentos)) == 3
+
+
+def test_excluir_so_oferece_o_que_existe(com_lancamentos):
+    c = Conversa(com_lancamentos)
+    c.rodar(("texto", "/excluir"), ("botao", ESTE_MES))
+    assert c.botoes() == ["PODA", "TAT"]
+    c.rodar(("botao", "TAT"))
+    assert c.botoes() == ["Custeio"]
+
+
+def test_excluir_em_mes_de_total_fechado_avisa_que_o_total_nao_muda(com_lancamentos):
+    banco.gravar_total(com_lancamentos, ANO, MES, 9000.0, AUTOR)
+    c = Conversa(com_lancamentos)
+    c.rodar(*ATE_EXCLUIR, EXCLUIR)
+    assert "R$ 9.000,00" in c.ultima and "R$ 80,00" in c.ultima
+    assert banco.total_fechado(com_lancamentos, ANO, MES) == 9000.0
+
+
+def test_valores_mudados_durante_a_conversa_pedem_nova_conferencia(com_lancamentos):
+    c = Conversa(com_lancamentos)
+    c.rodar(*ATE_EXCLUIR)
+    banco.gravar_equipe(com_lancamentos, ANO, MES, "PODA", "Investimento", 1.0, 1.0, 0.0, 0.0, AUTOR)
+    c.rodar(EXCLUIR)
+    assert len(lancados(com_lancamentos)) == 3
+    assert "mudaram" in c.ultima
+
+
+def test_excluir_sem_nada_lancado_avisa(con):
+    con.execute("delete from equipes")
+    con.commit()
+    c = Conversa(con)
+    c.rodar(("texto", "/excluir"))
+    assert "Não há" in c.ultima
+
+
+def test_confirmacao_antiga_de_exclusao_nao_apaga_outro_lancamento(com_lancamentos):
+    c = Conversa(com_lancamentos)
+    c.rodar(*ATE_EXCLUIR)
+    antigo = c.rede.enviados[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    c.rodar(*ATE_EXCLUIR[:2], ("botao", "TAT"), ("botao", "Custeio"), ("dado", antigo))
+    assert len(lancados(com_lancamentos)) == 3
