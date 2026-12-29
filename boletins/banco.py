@@ -128,6 +128,21 @@ def gravar_equipe(con, ano, mes, equipe, tipo, validado, pago, nao_pago, pago_a_
             _registrar(con, autor, ano, mes, campo, atual[campo] if atual else None, novo, equipe, tipo)
 
 
+def excluir_equipe(con, ano, mes, equipe, tipo, autor):
+    """Apaga o lançamento e guarda os valores no histórico. Devolve False se ele não existe."""
+    chave = (ano, mes, equipe, tipo)
+    with con:
+        con.execute("begin immediate")
+        atual = con.execute("select * from equipes where ano = ? and mes = ? and equipe = ? and tipo = ?",
+                            chave).fetchone()
+        if not atual:
+            return False
+        con.execute("delete from equipes where ano = ? and mes = ? and equipe = ? and tipo = ?", chave)
+        for campo in CAMPOS_EQUIPE:
+            _registrar(con, autor, ano, mes, campo, atual[campo], None, equipe, tipo)
+    return True
+
+
 def ler_boletim(con, ano):
     return [dict(r) for r in con.execute(
         f"""with soma as (select mes, {TOTAL_DAS_EQUIPES} total from equipes where ano = :ano group by mes),
@@ -155,6 +170,12 @@ def ler_equipes(con, ano):
 
 def anos(con):
     return [r[0] for r in con.execute("select ano from boletim union select ano from equipes order by 1")]
+
+
+def meses_com_equipes(con, limite):
+    """Os meses mais recentes com lançamento, do mais antigo para o mais novo."""
+    linhas = con.execute("select distinct ano, mes from equipes order by ano desc, mes desc limit ?", (limite,))
+    return [tuple(r) for r in linhas][::-1]
 
 
 def equipes(con):

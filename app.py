@@ -105,7 +105,7 @@ def texto_ultimo_lancamento(ultimo):
     if not ultimo:
         return "nenhum lançamento"
     quando = datetime.fromisoformat(ultimo["quando"]).astimezone(FUSO)
-    return f"último lançamento em {quando:%d/%m/%Y às %H:%M} por {escape(ultimo['autor_nome'])}"
+    return f"última alteração em {quando:%d/%m/%Y às %H:%M} por {escape(ultimo['autor_nome'])}"
 
 
 def cards(*itens):
